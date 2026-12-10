@@ -1953,10 +1953,14 @@ class Qwen3TTSForConditionalGeneration(Qwen3TTSPreTrainedModel, GenerationMixin)
         if speech_tokenizer_path is None:
             raise ValueError(f"""{pretrained_model_name_or_path}/{speech_tokenizer_path} not exists""")
         speech_tokenizer_dir = os.path.dirname(speech_tokenizer_path)
+        # AutoModel hands this method its own loading flags (`_from_auto`, and on
+        # transformers >= 5.27 it sets that one again in the nested AutoModel call):
+        # forwarding them raises "got multiple values for keyword argument '_from_auto'".
+        tokenizer_kwargs = {k: v for k, v in kwargs.items() if not k.startswith("_")}
         speech_tokenizer = Qwen3TTSTokenizer.from_pretrained(
             speech_tokenizer_dir,
             *model_args,
-            **kwargs,
+            **tokenizer_kwargs,
         )
         model.load_speech_tokenizer(speech_tokenizer)
 
