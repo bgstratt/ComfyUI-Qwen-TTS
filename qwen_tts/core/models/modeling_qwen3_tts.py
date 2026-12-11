@@ -1309,6 +1309,7 @@ class Qwen3TTSTalkerCodePredictorModelForConditionalGeneration(Qwen3TTSPreTraine
             config.vocab_size]` or -100 (see `input_ids` docstring). Tokens with indices set to `-100` are ignored
             (masked), the loss is only computed for the tokens with labels in `[0, ..., config.vocab_size]`.
         """
+        past_key_values = _cache_from_kwargs(past_key_values, kwargs)
         output_attentions = output_attentions if output_attentions is not None else self.config.output_attentions
         output_hidden_states = (
             output_hidden_states if output_hidden_states is not None else self.config.output_hidden_states
@@ -1357,7 +1358,25 @@ class Qwen3TTSTalkerCodePredictorModelForConditionalGeneration(Qwen3TTSPreTraine
             outputs, model_kwargs, is_encoder_decoder, num_new_tokens
         )
         model_kwargs["generation_steps"] = outputs.generation_steps
+        _carry_cache(outputs, model_kwargs)
         return model_kwargs
+
+
+def _cache_from_kwargs(past_key_values, kwargs):
+    """transformers >= 5.24 hands the KV cache to forward as `cache` (it was
+    `past_key_values`): take it under either name."""
+    cache = kwargs.pop("cache", None)
+    return past_key_values if past_key_values is not None else cache
+
+
+def _carry_cache(outputs, model_kwargs):
+    """transformers >= 5.24 carries only an output named `cache` into the next
+    generation step; these outputs name it `past_key_values`, so without this the
+    cache is dropped after the prefill, every step sees one token with no context,
+    and the talker ends at once (0.5 s of audio for a sentence)."""
+    pkv = getattr(outputs, "past_key_values", None)
+    if pkv is not None and "past_key_values" not in model_kwargs:
+        model_kwargs["cache"] = pkv
 
 
 @dataclass
@@ -1717,6 +1736,7 @@ class Qwen3TTSTalkerForConditionalGeneration(Qwen3TTSTalkerTextPreTrainedModel, 
             config.vocab_size]` or -100 (see `input_ids` docstring). Tokens with indices set to `-100` are ignored
             (masked), the loss is only computed for the tokens with labels in `[0, ..., config.vocab_size]`.
         ```"""
+        past_key_values = _cache_from_kwargs(past_key_values, kwargs)
         # Prefill
         if inputs_embeds is not None and inputs_embeds.shape[1] > 1:
             generation_step = -1
@@ -1863,6 +1883,7 @@ class Qwen3TTSTalkerForConditionalGeneration(Qwen3TTSTalkerTextPreTrainedModel, 
         model_kwargs["generation_step"] = outputs.generation_step
         model_kwargs["trailing_text_hidden"] = outputs.trailing_text_hidden
         model_kwargs["tts_pad_embed"] = outputs.tts_pad_embed
+        _carry_cache(outputs, model_kwargs)
         return model_kwargs
 
 
